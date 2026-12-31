@@ -1,0 +1,113 @@
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/plus-jakarta-sans";
+@import "@fontsource/noto-sans-devanagari/400.css";
+@import "@fontsource/noto-sans-devanagari/500.css";
+@import "@fontsource/noto-sans-devanagari/600.css";
+@import "tailwindcss";
+
+:root {
+  --background: #ffffff;
+  --foreground: #0f172a;
+  --card: #ffffff;
+  --card-foreground: #0f172a;
+  --popover: #ffffff;
+  --popover-foreground: #0f172a;
+  --primary: #4f46e5;
+  --primary-foreground: #ffffff;
+  --secondary: #f1f5f9;
+  --secondary-foreground: #334155;
+  --muted: #f8fafc;
+  --muted-foreground: #64748b;
+  --accent: #eef2ff;
+  --accent-foreground: #4338ca;
+  --destructive: #f43f5e;
+  --success: #10b981;
+  --border: #e2e8f0;
+  --input: #e2e8f0;
+  --ring: #4f46e5;
+  --radius: 0.75rem;
+}
+
+@theme inline {
+  --font-sans: "Inter Variable", "Noto Sans Devanagari", sans-serif;
+  --font-display: "Plus Jakarta Sans Variable", "Noto Sans Devanagari", sans-serif;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-success: var(--success);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+@layer base {
+  * { @apply border-border; }
+  html { scroll-behavior: smooth; scroll-padding-top: 6rem; }
+  body { @apply bg-background font-sans text-foreground antialiased; }
+  button, [role="button"] { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+  ::selection { background: #e0e7ff; color: #312e81; }
+  :lang(hi) { font-family: "Noto Sans Devanagari", "Inter Variable", sans-serif; line-height: 1.8; }
+  .study-content { font-size: 1rem; line-height: 1.8; overflow-wrap: anywhere; }
+  .study-content p, .study-content li { line-height: 1.8; }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+  }
+}
+
+.study-print { display: none; }
+.study-print-preview > .study-print { display: block; }
+
+@media print {
+  @page study-sheet {
+    size: A4;
+    margin: 17mm 16mm;
+    @top-left { content: "ExamSarthi"; color: #475569; font-size: 9pt; }
+    @bottom-right { content: "Page " counter(page) " / " counter(pages); color: #475569; font-size: 9pt; }
+  }
+
+  body:has(.study-print) > :not(#main-content),
+  body:has(.study-print) #main-content > :not(.study-content),
+  .study-content:has(.study-print) > :not(.study-print) { display: none !important; }
+
+  body:has(.study-print),
+  body:has(.study-print) #main-content,
+  body:has(.study-print) .study-content { min-height: 0; margin: 0; padding: 0; max-width: none; }
+
+  .study-print { page: study-sheet; display: block; color: #0f172a; font-size: 10.5pt; line-height: 1.55; }
+  .study-print header { border-bottom: 1px solid #cbd5e1; padding-bottom: 4mm; }
+  .study-print-brand { color: #3730a3; font-weight: 700; font-size: 10pt; }
+  .study-print h1 { margin: 2mm 0; font-size: 19pt; font-weight: 700; }
+  .study-print h2 { margin: 6mm 0 2mm; font-size: 14pt; font-weight: 700; }
+  .study-print h3 { margin: 2mm 0 1mm; font-size: 11pt; font-weight: 700; }
+  .study-print h4 { margin: 2mm 0 1mm; font-weight: 600; }
+  .study-print h1, .study-print h2, .study-print h3, .study-print h4 { break-after: avoid; }
+  .study-print p { orphans: 3; widows: 3; }
+  .study-print .study-print-new-page { break-before: page; }
+  .study-print table { font-size: 9.5pt; width: 100%; table-layout: fixed; overflow-wrap: anywhere; }
+  .study-print thead { display: table-header-group; }
+  .study-print tr { break-inside: avoid; }
+  .study-print ol, .study-print ul { padding-inline-start: 6mm; }
+  .study-print ul { list-style: disc; }
+  .study-print ol { list-style: decimal; }
+  .study-print ol[type="A"] { list-style: upper-alpha; }
+  .study-print li { margin-bottom: 1mm; }
+  .study-print .study-print-question { margin-bottom: 3mm; break-inside: avoid; }
+}

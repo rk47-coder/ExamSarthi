@@ -1,0 +1,232 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Plan {
+  FREE
+  PRO
+}
+
+model User {
+  id              String        @id @default(cuid())
+  name            String?
+  email           String?       @unique
+  emailVerified   DateTime?
+  image           String?
+  dailyUsageCount Int           @default(0)
+  lastUsageDate   DateTime      @default(now())
+  plan            Plan          @default(FREE)
+  createdAt       DateTime      @default(now())
+  accounts        Account[]
+  sessions        Session[]
+  history         UserHistory[]
+  payments        PlusPayment[]
+  creditGrants    PaidCreditGrant[]
+  reservations    CreditReservation[]
+  creditLedger    CreditTransaction[]
+}
+
+model StudyMaterial {
+  id               String        @id @default(cuid())
+  videoId          String
+  videoUrl         String
+  videoTitle       String
+  examCategory     String
+  language         String
+  shortNotes       Json
+  detailedAnalysis String        @db.Text
+  oneLiners        Json
+  advancedMcqs     Json
+  generationVersion Int          @default(1)
+  chapters          Json?
+  importantQuestions Json?
+  generationMetrics Json?
+  videoDurationSeconds Int?
+  createdAt        DateTime      @default(now())
+  history          UserHistory[]
+
+  @@unique([videoId, examCategory, language, generationVersion], map: "StudyMaterial_generation_key")
+  @@index([createdAt])
+}
+
+model UserHistory {
+  id              String        @id @default(cuid())
+  userId          String
+  studyMaterialId String
+  source          String?
+  createdAt       DateTime      @default(now())
+  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  studyMaterial   StudyMaterial @relation(fields: [studyMaterialId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, studyMaterialId])
+  @@index([userId, createdAt])
+  @@index([studyMaterialId])
+}
+
+// Auth.js Prisma adapter models. OAuth tokens stay on the server.
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model StudyGenerationLease {
+  key       String   @id
+  owner     String
+  expiresAt DateTime
+}
+
+enum CreditSource {
+  FREE
+  PAID
+}
+
+enum ReservationStatus {
+  RESERVED
+  CONSUMED
+  RELEASED
+  EXPIRED
+}
+
+enum CreditEvent {
+  PURCHASE
+  GENERATION
+  REFUND
+}
+
+enum PaymentState {
+  CREATING
+  PENDING
+  FAILED
+  CANCELLED
+  CAPTURED
+  REFUNDED
+  REVIEW
+}
+
+enum PaymentMode {
+  TEST
+  LIVE
+}
+
+model PlusPayment {
+  id                String @id @default(cuid())
+  userId            String
+  providerReference String @unique
+  amountPaise       Int
+  currency          String @default("INR")
+  verifiedAt        DateTime?
+  requestKey        String?
+  razorpayOrderId   String? @unique
+  razorpayPaymentId String? @unique
+  mode              PaymentMode?
+  state             PaymentState @default(PENDING)
+  creditQuantity    Int?
+  validityDays      Int?
+  refundedPaise     Int @default(0)
+  reviewReason      String?
+  lastCheckedAt     DateTime?
+  createdAt         DateTime @default(now())
+  user              User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  grant             PaidCreditGrant?
+
+  @@index([userId])
+  @@unique([userId, requestKey])
+}
+
+model PaidCreditGrant {
+  id          String @id @default(cuid())
+  userId      String
+  paymentId   String @unique
+  issued      Int
+  remaining   Int
+  revokedAt   DateTime?
+  purchasedAt DateTime
+  expiresAt   DateTime
+  user        User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  payment     PlusPayment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  holds       CreditReservation[]
+  ledger      CreditTransaction[]
+
+  @@index([userId, expiresAt])
+}
+
+model CreditReservation {
+  id        String @id
+  userId    String
+  source    CreditSource
+  freeDay   DateTime?
+  grantId   String?
+  status    ReservationStatus @default(RESERVED)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  grant     PaidCreditGrant? @relation(fields: [grantId], references: [id], onDelete: Restrict)
+  ledger    CreditTransaction?
+
+  @@index([userId, status, expiresAt])
+  @@index([userId, createdAt])
+  @@index([status, expiresAt])
+  @@index([createdAt])
+}
+
+model CreditTransaction {
+  id            String @id @default(cuid())
+  userId        String
+  kind          CreditEvent
+  source        CreditSource
+  delta         Int
+  grantId       String?
+  reservationId String? @unique
+  studyId       String?
+  createdAt     DateTime @default(now())
+  user          User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  grant         PaidCreditGrant? @relation(fields: [grantId], references: [id], onDelete: Restrict)
+  reservation   CreditReservation? @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+
+  @@index([userId, createdAt])
+}
+
+
+model RazorpayWebhookEvent {
+  id          String @id
+  providerId  String?
+  eventType   String
+  processedAt DateTime @default(now())
+}

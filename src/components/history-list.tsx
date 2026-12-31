@@ -1,0 +1,204 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import Link from "next/link";
+import { BookOpen, FileText, Search, SearchX, Youtube } from "lucide-react";
+
+import { Badge } from "@/components/ui/badge";
+import { DeleteStudyButton } from "@/components/saved-study-actions";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { EXAM_CATEGORIES, LANGUAGES, examLabel, languageLabel } from "@/lib/constants";
+
+export type HistoryItem = {
+  id: string;
+  createdAt: Date | string;
+  source?: string | null;
+  studyMaterial: {
+    id: string;
+    videoId: string;
+    videoUrl: string;
+    videoTitle: string;
+    examCategory: string;
+    language: string;
+    createdAt: Date | string;
+  };
+};
+
+const savedDate = new Intl.DateTimeFormat("en-IN", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  timeZone: "Asia/Kolkata",
+});
+
+export function HistoryList({ items, showActivity = false }: { items: HistoryItem[]; showActivity?: boolean }) {
+  const [query, setQuery] = useState("");
+  const [exam, setExam] = useState("ALL");
+  const [language, setLanguage] = useState("ALL");
+  const [activity, setActivity] = useState("ALL");
+  const filteredItems = useMemo(() => {
+    const search = query.trim().toLocaleLowerCase("en-IN");
+    return items.filter(({ studyMaterial, source }) => {
+      const matchesExam = exam === "ALL" || studyMaterial.examCategory === exam;
+      const matchesLanguage = language === "ALL" || studyMaterial.language === language;
+      const searchableText = [
+        studyMaterial.videoTitle,
+        examLabel(studyMaterial.examCategory),
+        languageLabel(studyMaterial.language),
+      ]
+        .join(" ")
+        .toLocaleLowerCase("en-IN");
+      return matchesExam && matchesLanguage && (activity === "ALL" || (activity === "EARLIER" ? !source : source === activity)) && (!search || searchableText.includes(search));
+    });
+  }, [items, query, exam, language, activity]);
+
+  if (items.length === 0) {
+    return (
+      <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50/60 px-6 py-14 text-center sm:py-16">
+        <span className="mx-auto flex size-14 items-center justify-center rounded-2xl border border-indigo-100 bg-white text-indigo-500 shadow-sm">
+          <BookOpen className="size-6" aria-hidden="true" />
+        </span>
+        <h3 className="mt-5 font-display text-xl font-bold tracking-tight text-slate-900">
+          Your next revision belongs here
+        </h3>
+        <p className="mx-auto mt-2 max-w-sm text-sm leading-relaxed text-slate-500">
+          Generate notes from a YouTube lecture. Your study kit will be saved here
+          automatically, ready whenever you are.
+        </p>
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+          <Button asChild>
+            <Link href="/#generate">Generate your first notes</Link>
+          </Button>
+          <Button asChild variant="outline">
+            <Link href="/study/demo">Explore the sample</Link>
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+        <div className="mb-6 space-y-4">
+          <div className={showActivity ? "grid gap-3 md:grid-cols-[minmax(0,1fr)_11rem_11rem]" : "grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem]"}>
+          <div className="relative">
+            <Search
+              className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400"
+              aria-hidden="true"
+            />
+            <label htmlFor="saved-notes-search" className="sr-only">
+              Search saved notes by title, exam or language
+            </label>
+            <Input
+              id="saved-notes-search"
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search your notes…"
+              className="h-11 bg-white pl-10"
+            />
+          </div>
+            <Select value={language} onValueChange={setLanguage}>
+              <SelectTrigger aria-label="Filter notes by language" className="bg-white"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">All languages</SelectItem>
+                {LANGUAGES.map((item) => <SelectItem key={item.value} value={item.value}>{item.shortLabel}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            {showActivity && (
+              <Select value={activity} onValueChange={setActivity}>
+                <SelectTrigger aria-label="Filter notes by activity" className="bg-white"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ALL">All activity</SelectItem>
+                  <SelectItem value="GENERATED">Generated by you</SelectItem>
+                  <SelectItem value="CACHE">Saved from cache</SelectItem>
+                  <SelectItem value="EARLIER">Earlier study kits</SelectItem>
+                </SelectContent>
+              </Select>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Filter notes by exam">
+            {[{ value: "ALL", shortLabel: "All exams" }, ...EXAM_CATEGORIES].map(
+              ({ value, shortLabel }) => (
+                <Button
+                  key={value}
+                  type="button"
+                  size="sm"
+                  variant={exam === value ? "default" : "outline"}
+                  aria-pressed={exam === value}
+                  onClick={() => setExam(value)}
+                  className="rounded-full"
+                >
+                  {shortLabel}
+                </Button>
+              ),
+            )}
+          </div>
+          <p className="text-sm text-slate-500" aria-live="polite" aria-atomic="true">
+            {filteredItems.length} {filteredItems.length === 1 ? "study kit" : "study kits"}
+            {query.trim() || exam !== "ALL" || language !== "ALL" || activity !== "ALL" ? " found" : " in this view"}
+          </p>
+        </div>
+
+      {filteredItems.length === 0 ? (
+        <div className="rounded-xl border border-slate-200 bg-white px-6 py-12 text-center">
+          <SearchX className="mx-auto size-8 text-slate-400" aria-hidden="true" />
+          <h3 className="mt-4 font-semibold text-slate-800">No matching notes</h3>
+          <p className="mt-2 text-sm text-slate-500">Try a different title, exam, or language.</p>
+          <Button
+            variant="outline"
+            className="mt-5"
+            onClick={() => {
+              setQuery("");
+              setExam("ALL");
+              setLanguage("ALL");
+              setActivity("ALL");
+            }}
+          >
+            Clear filters
+          </Button>
+        </div>
+      ) : (
+        <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {filteredItems.map(({ id, createdAt, source, studyMaterial: material }) => (
+            <li key={id} className="relative min-w-0">
+              <Link
+                href={`/study/${material.id}`}
+                className="group flex h-full flex-col rounded-xl border border-slate-200 bg-white p-5 transition hover:border-indigo-200 hover:shadow-[0_8px_30px_-15px_rgba(79,70,229,0.2)] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-indigo-600"
+              >
+                <div className="mb-4 flex items-start justify-between gap-3 pr-10">
+                  <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
+                    <FileText className="size-5" aria-hidden="true" />
+                  </span>
+                  <Badge variant="outline" className="border-slate-200 text-xs text-slate-500">
+                    {languageLabel(material.language)}
+                  </Badge>
+                </div>
+                <h3 lang={material.language === "HINDI" ? "hi" : material.language === "HINGLISH" ? "hi-Latn" : "en"} className="line-clamp-2 font-display text-base font-bold leading-[1.8] text-slate-800 transition group-hover:text-indigo-600">
+                  {material.videoTitle}
+                </h3>
+                <div className="mt-3 flex items-center gap-2 text-xs text-slate-500">
+                  <Youtube className="size-3.5 text-rose-400" aria-hidden="true" />
+                  <span>{source === "GENERATED" ? "Generated by you" : source === "CACHE" ? "Saved from cache" : "Saved study kit"}</span>
+                </div>
+                <div className="mt-auto pt-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-4">
+                    <Badge className="border-0 bg-indigo-50 font-medium text-indigo-700 hover:bg-indigo-50">
+                      {examLabel(material.examCategory)}
+                    </Badge>
+                    <time dateTime={new Date(createdAt).toISOString()} className="text-xs text-slate-500">
+                      {savedDate.format(new Date(createdAt))}
+                    </time>
+                  </div>
+                </div>
+              </Link>
+              <DeleteStudyButton id={id} title={material.videoTitle} className="absolute right-3 top-3" />
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
