@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { fetchTranscript, listLanguages, YoutubeTranscriptDisabledError, YoutubeTranscriptNotAvailableError, type TranscriptResult } from "youtube-transcript-plus";
 import { fetchYouTubeSource } from "@/lib/youtube-source";
 
@@ -11,7 +11,15 @@ vi.mock("youtube-transcript-plus", async (importOriginal) => ({
 
 const videoId = "ABCDEFGHijk";
 
-beforeEach(() => vi.resetAllMocks());
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 it("tries Hindi first for Hinglish notes and falls back to English if the Hindi track fails", async () => {
   vi.mocked(listLanguages).mockResolvedValue([
@@ -34,4 +42,116 @@ it("returns a user-facing 422 when YouTube reports captions are disabled", async
   vi.mocked(listLanguages).mockRejectedValue(new YoutubeTranscriptDisabledError(videoId));
   await expect(fetchYouTubeSource(videoId, "ENGLISH")).rejects.toMatchObject({ status: 422, code: "TRANSCRIPT_UNAVAILABLE" });
   expect(fetchTranscript).not.toHaveBeenCalled();
+});
+
+async function useActualLanguageDiscovery() {
+  const actual = await vi.importActual<typeof import("youtube-transcript-plus")>("youtube-transcript-plus");
+  vi.mocked(listLanguages).mockImplementation(actual.listLanguages);
+}
+
+it.each([
+  { status: 302, reason: "redirect" },
+  { status: 429, reason: "upstream_rate_limit" },
+])("records a watch HTTP $status while preserving the public error", async ({ status, reason }) => {
+  await useActualLanguageDiscovery();
+  const marker = "must-not-appear-in-logs";
+  const fetchMock = vi.fn().mockResolvedValue(new Response(marker, {
+    status, headers: { Location: `https://www.youtube.com/?private=${marker}` },
+  }));
+  vi.stubGlobal("fetch", fetchMock);
+
+  await expect(fetchYouTubeSource(videoId, "ENGLISH")).rejects.toMatchObject({ code: "YOUTUBE_UNAVAILABLE", status: 502 });
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(fetchMock).toHaveBeenCalledWith(expect.any(URL), expect.objectContaining({ redirect: "manual" }));
+  expect(console.warn).toHaveBeenCalledTimes(1);
+  const [log] = vi.mocked(console.warn).mock.calls[0];
+  expect(JSON.parse(log)).toMatchObject({
+    event: "youtube_caption_fetch_failed", reason, code: "YOUTUBE_UNAVAILABLE",
+    requests: [{ stage: "watch", status, elapsedMs: expect.any(Number) }],
+  });
+  expect(log).not.toContain(marker);
+  expect(log).not.toContain(videoId);
+});
+
+it("distinguishes an HTTP 200 player bot challenge from a 429 response", async () => {
+  await useActualLanguageDiscovery();
+  const marker = "must-not-appear-in-logs";
+  vi.stubGlobal("fetch", vi.fn()
+    .mockResolvedValueOnce(new Response(JSON.stringify({ INNERTUBE_API_KEY: marker })))
+    .mockResolvedValueOnce(Response.json({
+      playabilityStatus: { status: "LOGIN_REQUIRED", reason: `Sign in to confirm you're not a bot. ${marker}` },
+    })));
+
+  await expect(fetchYouTubeSource(videoId, "HINDI")).rejects.toMatchObject({ code: "YOUTUBE_UNAVAILABLE" });
+  const [log] = vi.mocked(console.warn).mock.calls[0];
+  expect(JSON.parse(log)).toMatchObject({
+    reason: "player_bot_challenge",
+    requests: [{ stage: "watch", status: 200 }, { stage: "player", status: 200 }],
+  });
+  expect(log).not.toContain(marker);
+});
+
+it("reports a rate limit at the caption download after successful track discovery", async () => {
+  const actual = await vi.importActual<typeof import("youtube-transcript-plus")>("youtube-transcript-plus");
+  vi.mocked(listLanguages).mockImplementation(actual.listLanguages);
+  vi.mocked(fetchTranscript).mockImplementation(actual.fetchTranscript);
+  const fetchMock = vi.fn(async (url: URL) => {
+    switch (url.pathname) {
+      case "/watch":
+        return Response.json({ INNERTUBE_API_KEY: "fixture" });
+      case "/youtubei/v1/player":
+        return Response.json({
+          playabilityStatus: { status: "OK" },
+          captions: { playerCaptionsTracklistRenderer: { captionTracks: [{
+            languageCode: "en", name: { simpleText: "English" },
+            baseUrl: "https://www.youtube.com/api/timedtext?v=private-value",
+          }] } },
+        });
+      default:
+        return new Response("", { status: 429 });
+    }
+  });
+  vi.stubGlobal("fetch", fetchMock);
+
+  await expect(fetchYouTubeSource(videoId, "ENGLISH")).rejects.toMatchObject({ code: "YOUTUBE_UNAVAILABLE" });
+  const [log] = vi.mocked(console.warn).mock.calls[0];
+  expect(JSON.parse(log)).toMatchObject({
+    reason: "upstream_rate_limit",
+    requests: [
+      { stage: "watch", status: 200 }, { stage: "player", status: 200 },
+      { stage: "watch", status: 200 }, { stage: "player", status: 200 },
+      { stage: "captions", status: 429 },
+    ],
+  });
+  expect(log).not.toContain("private-value");
+});
+
+it("records a connection failure using only an allowlisted error code", async () => {
+  await useActualLanguageDiscovery();
+  const marker = "must-not-appear-in-logs";
+  vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError(marker, { cause: { code: "ENOTFOUND" } })));
+
+  await expect(fetchYouTubeSource(videoId, "ENGLISH")).rejects.toMatchObject({ code: "YOUTUBE_UNAVAILABLE" });
+  const [log] = vi.mocked(console.warn).mock.calls[0];
+  expect(JSON.parse(log)).toMatchObject({
+    reason: "network", networkCode: "ENOTFOUND",
+    requests: [{ stage: "watch", status: null, failure: "network", networkCode: "ENOTFOUND" }],
+  });
+  expect(log).not.toContain(marker);
+});
+
+it("records the stage that timed out without changing the timeout response", async () => {
+  await useActualLanguageDiscovery();
+  const controller = new AbortController();
+  vi.spyOn(AbortSignal, "timeout").mockReturnValue(controller.signal);
+  vi.stubGlobal("fetch", vi.fn().mockImplementation(() => {
+    controller.abort();
+    throw controller.signal.reason;
+  }));
+
+  await expect(fetchYouTubeSource(videoId, "ENGLISH")).rejects.toMatchObject({ code: "YOUTUBE_TIMEOUT", status: 504 });
+  const [log] = vi.mocked(console.warn).mock.calls[0];
+  expect(JSON.parse(log)).toMatchObject({
+    reason: "timeout", requests: [{ stage: "watch", status: null, failure: "timeout" }],
+  });
 });
